@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FIDO Student Project</title>
+    <script src="https://unpkg.com/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary: #2563eb;
+            --primary-hover: #1d4ed8;
+            --bg: #f3f4f6;
+            --card: #ffffff;
+            --text: #1f2937;
+            --text-light: #6b7280;
+            --success: #10b981;
+            --error: #ef4444;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            background: var(--card);
+            padding: 2rem;
+            border-radius: 16px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        h1 { margin-bottom: 0.5rem; font-size: 1.5rem; }
+        p { color: var(--text-light); margin-bottom: 1.5rem; }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 15px;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+        
+        input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            flex-direction: column;
+        }
+
+        button {
+            padding: 12px;
+            font-size: 16px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s;
+            width: 100%;
+        }
+
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-primary:hover { background: var(--primary-hover); }
+        
+        .btn-outline { background: white; border: 2px solid var(--primary); color: var(--primary); }
+        .btn-outline:hover { background: #eff6ff; }
+
+        /* Status messages */
+        #status {
+            margin-top: 15px;
+            font-size: 0.9rem;
+            min-height: 1.2rem;
+        }
+        .status-success { color: var(--success); font-weight: bold; }
+        .status-error { color: var(--error); }
+
+        /* Hidden sections */
+        .hidden { display: none; }
+
+        /* Dashboard user style */
+        .dashboard-icon {
+            font-size: 4rem;
+            color: var(--success);
+            margin-bottom: 1rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container" id="login-view">
+        <div style="margin-bottom: 20px;">
+            <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
+                <path d="M7 12a5 5 0 0 1 10 0v2"/> </svg>
+        </div>
+        
+        <h1>FIDO Mobile Demo</h1>
+        <p>Secure biometric login</p>
+
+        <input type="text" id="username" placeholder="Username (ex. student)" autocomplete="username">
+        
+        <div class="btn-group">
+            <button class="btn-primary" onclick="handleLogin(this)">Login (Fingerprint/Face ID/Windows Hello)</button>
+            <button class="btn-outline" onclick="handleRegister(this)">Register new account</button>
+        </div>
+
+        <div id="status"></div>
+    </div>
+
+    <div class="container hidden" id="dashboard-view">
+        <div class="dashboard-icon">✓</div>
+        <h1 id="welcome-msg">Welcome!</h1>
+        <p>Biometric authentication successful.</p>
+        
+        <div style="background: #ecfdf5; padding: 15px; border-radius: 8px; color: #065f46; font-size: 0.9rem; margin-bottom: 20px;">
+            Access granted.<br>
+            Security level: FIDO2
+        </div>
+
+        <button class="btn-outline" onclick="location.reload()">Logout</button>
+    </div>
+
+    <script>
+        const { startRegistration, startAuthentication } = SimpleWebAuthnBrowser;
+
+        // Helper function for status messages
+        function showStatus(msg, type = 'normal') {
+            const el = document.getElementById('status');
+            el.innerText = msg;
+            el.className = '';
+            if (type === 'success') el.classList.add('status-success');
+            if (type === 'error') el.classList.add('status-error');
+        }
+
+        async function handleRegister(btn) {
+            const username = document.getElementById('username').value;
+            if(!username) { showStatus("Please enter a username!", "error"); return; }
+            
+            const originalText = btn.innerText;
+            btn.innerText = "Scan biometrics...";
+            btn.disabled = true;
+            showStatus("Starting registration...");
+
+            try {
+                // 1. Get options
+                const resp = await fetch('/register/begin', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username})
+                });
+                const options = await resp.json();
+
+                // 2. WebAuthn API (phone prompts for biometrics)
+                const attResp = await startRegistration(options);
+
+                // 3. Verification
+                const verResp = await fetch('/register/complete', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username, data: JSON.stringify(attResp)})
+                });
+
+                const result = await verResp.json();
+                
+                if (result.status === 'ok') {
+                    showStatus("Success! You can now log in.", "success");
+                } else {
+                    showStatus("Error: " + result.message, "error");
+                }
+
+            } catch (error) {
+                console.error(error);
+                // Common error when user cancels biometrics
+                if (error.name === 'NotAllowedError') {
+                    showStatus("Cancelled by user.", "error");
+                } else {
+                    showStatus("Registration error.", "error");
+                }
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+
+        async function handleLogin(btn) {
+            const username = document.getElementById('username').value;
+            if(!username) { showStatus("Please enter a username!", "error"); return; }
+
+            const originalText = btn.innerText;
+            btn.innerText = "Verifying...";
+            btn.disabled = true;
+            showStatus("");
+
+            try {
+                // 1. Get options
+                const resp = await fetch('/login/begin', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username})
+                });
+                
+                if (!resp.ok) throw new Error("User does not exist?");
+                const options = await resp.json();
+
+                // 2. WebAuthn API
+                const asseResp = await startAuthentication(options);
+
+                // 3. Verification
+                const verResp = await fetch('/login/complete', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({username, data: JSON.stringify(asseResp)})
+                });
+
+                const result = await verResp.json();
+
+                if (result.status === 'ok') {
+                    // Show dashboard after login
+                    document.getElementById('welcome-msg').innerText = `Welcome, ${username}!`;
+                    document.getElementById('login-view').classList.add('hidden');
+                    document.getElementById('dashboard-view').classList.remove('hidden');
+                } else {
+                    showStatus(result.message, "error");
+                }
+
+            } catch (error) {
+                console.error(error);
+                showStatus("Login error or user not found.", "error");
+            } finally {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
